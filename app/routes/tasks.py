@@ -13,18 +13,29 @@ task_service = TaskService()
 @tasks_bp.route('/', methods=['GET'])
 def get_tasks():
     """
-    Get all tasks with optional status filter
+    Get all tasks with optional filtering
     
     Query Parameters:
         status (str): Filter by status (optional)
+        priority (str): Filter by priority (optional)
+        search (str): Search in title/description (optional)
     
     Returns:
-        json: List of all tasks or filtered by status
+        json: List of tasks with optional filters applied
     """
     status = request.args.get('status')
+    priority = request.args.get('priority')
+    search = request.args.get('search')
     
-    if status:
+    if search:
+        tasks = task_service.search_tasks(search)
+    elif status and priority:
+        status_tasks = task_service.get_tasks_by_status(status)
+        tasks = [t for t in status_tasks if t.priority == priority]
+    elif status:
         tasks = task_service.get_tasks_by_status(status)
+    elif priority:
+        tasks = task_service.get_tasks_by_priority(priority)
     else:
         tasks = task_service.get_all_tasks()
     
@@ -68,7 +79,8 @@ def create_task():
     Request Body:
         {
             "title": "Task title",
-            "description": "Task description" (optional)
+            "description": "Task description" (optional),
+            "priority": "low|medium|high" (optional)
         }
     
     Returns:
@@ -85,7 +97,8 @@ def create_task():
     try:
         task = task_service.create_task(
             title=data['title'],
-            description=data.get('description', '')
+            description=data.get('description', ''),
+            priority=data.get('priority', 'medium')
         )
         return jsonify({
             'success': True,
@@ -111,7 +124,8 @@ def update_task(task_id):
         {
             "title": "New title" (optional),
             "description": "New description" (optional),
-            "status": "New status" (optional)
+            "status": "New status" (optional),
+            "priority": "low|medium|high" (optional)
         }
     
     Returns:
@@ -123,7 +137,8 @@ def update_task(task_id):
         task_id,
         title=data.get('title'),
         description=data.get('description'),
-        status=data.get('status')
+        status=data.get('status'),
+        priority=data.get('priority')
     )
     
     if not task:
@@ -202,4 +217,135 @@ def get_task_count():
     return jsonify({
         'success': True,
         'total_tasks': count
+    }), 200
+
+
+@tasks_bp.route('/search', methods=['GET'])
+def search_tasks_endpoint():
+    """
+    Search tasks by title or description
+    
+    Query Parameters:
+        q (str): Search query (required)
+    
+    Returns:
+        json: List of matching tasks
+    """
+    query = request.args.get('q', '').strip()
+    
+    if not query:
+        return jsonify({
+            'success': False,
+            'error': 'Search query (q) is required'
+        }), 400
+    
+    tasks = task_service.search_tasks(query)
+    
+    return jsonify({
+        'success': True,
+        'query': query,
+        'count': len(tasks),
+        'tasks': [task.to_dict() for task in tasks]
+    }), 200
+
+
+@tasks_bp.route('/priority/<priority>', methods=['GET'])
+def get_tasks_by_priority_endpoint(priority):
+    """
+    Get all tasks with a specific priority
+    
+    Args:
+        priority (str): Priority level (low, medium, high)
+    
+    Returns:
+        json: List of tasks with specified priority
+    """
+    tasks = task_service.get_tasks_by_priority(priority)
+    
+    return jsonify({
+        'success': True,
+        'priority': priority,
+        'count': len(tasks),
+        'tasks': [task.to_dict() for task in tasks]
+    }), 200
+
+
+@tasks_bp.route('/overdue', methods=['GET'])
+def get_overdue_tasks():
+    """
+    Get all overdue tasks
+    
+    Returns:
+        json: List of overdue tasks
+    """
+    tasks = task_service.get_overdue_tasks()
+    
+    return jsonify({
+        'success': True,
+        'count': len(tasks),
+        'tasks': [task.to_dict() for task in tasks]
+    }), 200
+
+
+@tasks_bp.route('/high-priority', methods=['GET'])
+def get_high_priority_tasks():
+    """
+    Get all high priority tasks
+    
+    Returns:
+        json: List of high priority tasks
+    """
+    tasks = task_service.get_high_priority_tasks()
+    
+    return jsonify({
+        'success': True,
+        'count': len(tasks),
+        'tasks': [task.to_dict() for task in tasks]
+    }), 200
+
+
+@tasks_bp.route('/stats/all', methods=['GET'])
+def get_task_statistics():
+    """
+    Get comprehensive task statistics
+    
+    Returns:
+        json: Detailed statistics about tasks
+    """
+    stats = task_service.get_task_statistics()
+    
+    return jsonify({
+        'success': True,
+        'statistics': stats
+    }), 200
+
+
+@tasks_bp.route('/bulk/complete', methods=['PATCH'])
+def bulk_complete_tasks_endpoint():
+    """
+    Complete multiple tasks at once
+    
+    Request Body:
+        {
+            "task_ids": [1, 2, 3]
+        }
+    
+    Returns:
+        json: Number of tasks completed
+    """
+    data = request.get_json() or {}
+    task_ids = data.get('task_ids', [])
+    
+    if not task_ids:
+        return jsonify({
+            'success': False,
+            'error': 'task_ids array is required'
+        }), 400
+    
+    count = task_service.bulk_complete_tasks(task_ids)
+    
+    return jsonify({
+        'success': True,
+        'message': f'{count} tasks marked as completed',
+        'completed_count': count
     }), 200
